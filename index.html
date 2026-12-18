@@ -157,7 +157,11 @@ function wireConn(c) {
     else if (d.t === 'state') { applyState(d); if (!isViewer) broadcast(d, c); }
     else if (d.t === 'need' && !isViewer) { if (adapter && adapter.ready) c.send(stateMsg()); }
     else if (d.t === 'src' && isViewer) loadSource(d);
-    else if (d.t === 'fail' && !isViewer) toast('У зрителя это видео не открылось. Попробуй «Сменить видео» → «Показать вкладку».');
+    else if (d.t === 'fail' && !isViewer) {
+      if (relayTo(c.peer)) toast('У зрителя напрямую не открылось — транслирую ему с твоего плеера. Управляешь ты.');
+      else toast('У зрителя это видео не открылось. Попробуй «Сменить видео» → «Показать вкладку».');
+      setTimeout(() => toast(''), 8000);
+    }
     else if (d.t === 'stop' && isViewer) { clearSource(); waitScreen('Ждём, пока выберут видео…'); }
   });
   c.on('close', () => conns.delete(c));
@@ -173,7 +177,28 @@ function parseSource(url) {
   return { t: 'src', kind: 'url', url };
 }
 
+// Запасной путь: у зрителя ссылка не открылась — шлём ему картинку и звук прямо из плеера хоста.
+let relay = null;
+function relayTo(id) {
+  if (!hls || !video.captureStream || calls.has(id)) return false;
+  try {
+    relay = relay || video.captureStream();
+    const call = peer.call(id, relay);
+    calls.set(id, call);
+    boostQuality(call);
+    call.on('close', () => calls.delete(id));
+    call.on('error', () => calls.delete(id));
+    return true;
+  } catch { return false; }
+}
+
 function clearSource() {
+  if (relay) {
+    relay.getTracks().forEach(t => t.stop());
+    relay = null;
+    for (const c of calls.values()) c.close();
+    calls.clear();
+  }
   if (adapter && adapter.destroy) { try { adapter.destroy(); } catch {} }
   adapter = null; pendingState = null; currentSrc = null; shared = null;
   if (hls) { hls.destroy(); hls = null; }
@@ -267,9 +292,14 @@ function videoAdapter(src, isHls) {
     if (isHls && hls) return; // hls.js сам рулит
     sourceFailed();
   };
-  if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+  const ua = navigator.userAgent;
+  const nativeHls = /AppleWebKit/.test(ua) && !/Chrome\/|Edg\//.test(ua) && video.canPlayType('application/vnd.apple.mpegurl');
+  // не загрузилось за 15 с — считаем, что ссылка не открылась
+  setTimeout(() => { if (adapter === a && !a.ready) sourceFailed(); }, 15000);
+  if (isHls && !nativeHls) {
     loadScript('https://cdn.jsdelivr.net/npm/hls.js@1').then(() => {
       if (adapter !== a) return;
+      if (!Hls.isSupported()) { video.src = src; return; }
       hls = new Hls();
       hls.on(Hls.Events.ERROR, (e, data) => { if (data.fatal) sourceFailed(); });
       hls.loadSource(src);

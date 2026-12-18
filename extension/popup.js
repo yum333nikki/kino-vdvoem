@@ -26,20 +26,45 @@ async function probe(url, depth = 0) {
   } catch { return null; }
 }
 
-function button(url, title, primary) {
+// Запросы со страницы «Кино вдвоём» выдаём за запросы родного плеера и разрешаем ей читать ответ.
+async function allowPlayback(initiator) {
+  const requestHeaders = initiator ? [
+    { header: 'Referer', operation: 'set', value: initiator + '/' },
+    { header: 'Origin', operation: 'set', value: initiator },
+  ] : undefined;
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [1],
+    addRules: [{
+      id: 1, priority: 1,
+      action: {
+        type: 'modifyHeaders',
+        ...(requestHeaders ? { requestHeaders } : {}),
+        responseHeaders: [{ header: 'Access-Control-Allow-Origin', operation: 'set', value: '*' }],
+      },
+      condition: { initiatorDomains: [new URL(SITE).hostname], resourceTypes: ['xmlhttprequest', 'media', 'other'] },
+    }],
+  });
+}
+
+function button(url, title, primary, initiator) {
   const b = document.createElement('button');
   const head = document.createElement('b'); head.textContent = title;
   const sub = document.createElement('span'); sub.textContent = url;
   b.append(head, sub);
   if (primary) b.style.borderColor = '#ff5a5f';
-  b.onclick = () => chrome.tabs.create({ url: SITE + '?u=' + encodeURIComponent(url) });
+  b.onclick = async () => {
+    try { await allowPlayback(initiator); } catch (e) { console.warn(e); }
+    chrome.tabs.create({ url: SITE + '?u=' + encodeURIComponent(url) });
+  };
   return b;
 }
 
 (async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const k = 'tab' + tab.id;
-  const urls = (await chrome.storage.session.get(k))[k] || [];
+  const items = ((await chrome.storage.session.get(k))[k] || []).map(x => typeof x === 'string' ? { u: x, i: '' } : x);
+  const init = Object.fromEntries(items.map(x => [x.u, x.i]));
+  const urls = items.map(x => x.u);
   if (!urls.length) {
     info.textContent = 'Видео пока не найдено. Запусти плеер на странице (нажми play) и открой это окошко снова.';
     return;
@@ -58,16 +83,16 @@ function button(url, title, primary) {
     for (const x of [...probed].reverse()) {
       if (best && x.u === best.u) continue;
       const tag = !x.p ? 'M3U8 · не открылся' : `M3U8 · ${x.p.master ? 'все качества' : 'одно качество'}${x.p.dur ? ' · ' + fmt(x.p.dur) : ''}`;
-      list.appendChild(button(x.u, tag));
+      list.appendChild(button(x.u, tag, false, init[x.u]));
     }
-    for (const u of [...files].reverse()) list.appendChild(button(u, 'Файл ' + ((u.match(/\.(mp4|webm|mov)/i) || [])[1] || '').toUpperCase()));
+    for (const u of [...files].reverse()) list.appendChild(button(u, 'Файл ' + ((u.match(/\.(mp4|webm|mov)/i) || [])[1] || '').toUpperCase(), false, init[u]));
   };
 
   if (best) {
     info.textContent = best.p.dur
       ? `Сейчас играет видео длиной ${fmt(best.p.dur)}. Сверь с плеером и жми:`
       : 'Нашёл текущее видео:';
-    list.appendChild(button(best.u, '▶ Смотреть вдвоём' + (best.p.dur ? ' · ' + fmt(best.p.dur) : ''), true));
+    list.appendChild(button(best.u, '▶ Смотреть вдвоём' + (best.p.dur ? ' · ' + fmt(best.p.dur) : ''), true, init[best.u]));
     const rest = urls.length - 1;
     if (rest > 0) {
       const more = document.createElement('a');
