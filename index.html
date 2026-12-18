@@ -5,109 +5,228 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Кино вдвоём</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&family=Onest:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; --bg:#0d0d10; --panel:#17171c; --line:#2a2a33; --text:#ececf1; --mute:#8b8b99; --accent:#ff5a5f; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
-    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  :root {
+    color-scheme: dark;
+    --deep:#12110f; --bg:#161513; --card:#1c1a18; --raised:#262421; --raised-hover:#2e2b28;
+    --text:#efe9de; --text2:#aaa398; --muted:#8a847a;
+    --line:rgba(239,233,222,.08); --line2:rgba(239,233,222,.16);
+    --accent:#e8b04a; --neg:#e5484d;
+    --ease:cubic-bezier(.22,1,.36,1);
+    --sans:"Onest",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:400 15px/22px var(--sans); -webkit-font-smoothing:antialiased; }
   #app { display:flex; flex-direction:column; height:100dvh; }
-  header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0; font-weight:600; }
-  #status { color:var(--mute); font-size:14px; flex:1; min-width:120px; }
-  button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
-    border-radius:10px; padding:9px 14px; cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-  button:disabled { opacity:.5; cursor:default; }
-  input[type=text], input[type=url] { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
-    border-radius:10px; padding:9px 12px; min-width:0; }
+
+  /* иконки: один набор, один размер, цвет текста */
+  .i { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .slash { display:none; }
+  .off .slash { display:block; }
+
+  /* кнопки */
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 12px;
+    border-radius:10px; border:1px solid var(--line); background:var(--raised); color:var(--text);
+    font:500 14px/20px var(--sans); cursor:pointer; white-space:nowrap; box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+    transition:background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease); }
+  .btn:hover { background:var(--raised-hover); border-color:var(--line2); }
+  .btn:active { transform:scale(.98); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .btn.primary { background:var(--text); color:var(--card); border-color:transparent; box-shadow:none; }
+  .btn.primary:hover { background:#fff8ea; }
+  .btn.icon { width:36px; padding:0; }
+  .btn.quiet { background:transparent; border-color:transparent; box-shadow:none; color:var(--text2); }
+  .btn.quiet:hover { background:var(--raised); color:var(--text); }
+  .btn.on { color:var(--accent); background:var(--raised); border-color:rgba(232,176,74,.36); }
+  .btn.lg { height:48px; padding:0 20px; border-radius:12px; font-size:16px; }
+  .btn.sm { width:32px; height:32px; padding:0; border-radius:8px; background:rgba(28,26,24,.92); }
+  .btn.sm.off { background:var(--neg); border-color:transparent; color:#fff; }
+
+  /* шапка */
+  header { display:flex; align-items:center; gap:12px; height:56px; padding:0 16px; flex:none;
+    background:var(--deep); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .mark { display:flex; gap:4px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); transition:background-color .3s var(--ease), box-shadow .3s var(--ease); }
+  .dot.b { background:transparent; box-shadow:inset 0 0 0 1.5px var(--muted); }
+  .dot.b.on { background:var(--accent); box-shadow:none; }
+  .brand b { font:500 16px/1 var(--sans); }
+  #status { flex:1; min-width:0; color:var(--text2); font-size:13px; line-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tools { display:flex; gap:4px; }
+
+  /* сцена */
   main { flex:1; display:flex; min-height:0; }
   #stage { flex:1; position:relative; background:#000; display:flex; align-items:center; justify-content:center; min-width:0; }
-  video, #embed { width:100%; height:100%; background:#000; }
-  video { object-fit:contain; }
+  #video, #embed { width:100%; height:100%; background:#000; }
+  #video { object-fit:contain; }
   #embed { position:absolute; inset:0; display:none; }
   #embed iframe { width:100%; height:100%; border:0; display:block; }
-  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:14px; text-align:center; padding:24px; background:rgba(13,13,16,.94); overflow-y:auto; }
-  #overlay p { margin:0; color:var(--mute); max-width:560px; }
-  .big { font-size:20px; padding:16px 28px; border-radius:14px; }
-  .row { display:flex; gap:8px; width:100%; max-width:600px; flex-wrap:wrap; justify-content:center; }
-  .row input { flex:1; }
-  .sep { color:var(--mute); font-size:13px; }
-  #toast { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:rgba(23,23,28,.95); border:1px solid var(--line);
-    color:#ffb454; padding:8px 14px; border-radius:10px; font-size:14px; display:none; max-width:90%; z-index:5; text-align:center; }
-  #tiles { position:absolute; top:12px; right:12px; display:flex; gap:8px; align-items:flex-start; z-index:6; pointer-events:none; }
-  #tiles video { pointer-events:auto; height:auto; aspect-ratio:4/3; object-fit:cover; border-radius:12px; border:1px solid var(--line);
-    background:#111; box-shadow:0 4px 18px rgba(0,0,0,.5); cursor:pointer; }
-  #tiles video.remote { width:min(24vw, 260px); }
-  #tiles video.remote.big { width:min(46vw, 560px); }
+
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px;
+    background:rgba(22,21,19,.96); overflow-y:auto; }
+  .sheet { width:min(560px, 100%); flex-direction:column; gap:20px; padding:24px; text-align:left;
+    background:var(--card); border:1px solid var(--line); border-radius:16px; animation:rise .4s var(--ease) both; }
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+  .sheet h2 { margin:0; font:500 28px/32px var(--sans); }
+  .sheet p { margin:0; color:var(--text2); font-size:14px; line-height:20px; }
+  .head { display:flex; flex-direction:column; gap:8px; }
+  .field { display:flex; flex-direction:column; gap:8px; }
+  .row { display:flex; gap:8px; }
+  .row .btn { height:44px; padding:0 16px; }
+  input[type=text], input[type=url] { flex:1; min-width:0; height:44px; padding:0 12px; border-radius:10px;
+    border:1px solid var(--line); background:var(--deep); color:var(--text); font:400 15px/22px var(--sans);
+    transition:border-color .15s var(--ease); }
+  input::placeholder { color:var(--muted); }
+  input[type=text]:hover, input[type=url]:hover { border-color:var(--line2); }
+  .note { color:var(--muted); font-size:13px; line-height:20px; }
+  .opts { display:flex; flex-direction:column; gap:4px; }
+  .opt { display:flex; align-items:center; gap:12px; width:100%; height:56px; padding:0 12px; text-align:left; cursor:pointer;
+    border:1px solid transparent; border-radius:10px; background:transparent; color:var(--text); font:inherit;
+    transition:background-color .15s var(--ease), border-color .15s var(--ease); }
+  .opt:hover { background:var(--raised); border-color:var(--line); }
+  .opt:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .opt .i { color:var(--muted); }
+  .opt span { flex:1; display:flex; flex-direction:column; }
+  .opt b { font:500 14px/20px var(--sans); }
+  .opt small { color:var(--muted); font-size:13px; line-height:20px; }
+  .rule { height:1px; background:var(--line); }
+
+  #toast { position:absolute; top:16px; left:50%; transform:translateX(-50%); z-index:8; display:none; max-width:min(520px, 88%);
+    padding:8px 16px; border-radius:10px; background:var(--card); border:1px solid var(--line2); color:var(--text);
+    font-size:14px; line-height:20px; text-align:center; }
+
+  /* видеочат */
+  #tiles { position:absolute; top:16px; right:16px; display:flex; gap:8px; align-items:flex-start; z-index:6; pointer-events:none; }
+  #tiles video { pointer-events:auto; height:auto; aspect-ratio:4/3; object-fit:cover; border-radius:12px;
+    border:1px solid var(--line2); background:var(--deep); box-shadow:0 8px 24px rgba(0,0,0,.4); }
+  #tiles video.remote { width:var(--tile-w, 24vw); }
   #selfTile { width:min(11vw, 120px); transform:scaleX(-1); display:none; }
-  #camCtl { display:none; flex-direction:column; gap:6px; pointer-events:auto; }
-  #camCtl button { padding:6px 9px; border-radius:9px; background:rgba(23,23,28,.9); }
-  #camCtl button.off { background:var(--accent); border-color:var(--accent); }
-  button.on { border-color:var(--accent); color:var(--accent); }
-  aside { width:280px; border-left:1px solid var(--line); display:flex; flex-direction:column; background:var(--panel); }
+  #camCtl { display:none; flex-direction:column; gap:4px; pointer-events:auto; }
+
+  /* микшер */
+  #mixBtn { position:absolute; top:16px; left:16px; z-index:7; background:rgba(28,26,24,.92); color:var(--text2); }
+  #mixBtn:hover { color:var(--text); }
+  #mixer { position:absolute; top:60px; left:16px; z-index:7; display:none; flex-direction:column; gap:16px; width:280px; padding:16px;
+    background:var(--card); border:1px solid var(--line2); border-radius:14px; font-size:14px; line-height:20px;
+    box-shadow:0 8px 24px rgba(0,0,0,.4); }
+  #mixer label { display:flex; flex-direction:column; gap:8px; }
+  #mixer label span { display:flex; justify-content:space-between; color:var(--text2); }
+  #mixer label b { font:400 12px/20px var(--mono); color:var(--muted); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; height:20px; margin:0; accent-color:var(--accent); }
+
+  /* чат */
+  aside { width:280px; flex:none; display:flex; flex-direction:column; background:var(--deep); border-left:1px solid var(--line); }
   aside.hidden { display:none; }
-  #log { flex:1; overflow-y:auto; padding:10px 12px; font-size:15px; }
-  #log div { margin-bottom:6px; word-wrap:break-word; }
-  #log .me { color:#9ecbff; }
-  #log .sys { color:var(--mute); font-size:13px; }
-  #chatform { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
-  #chatform input { flex:1; background:var(--bg); }
-  @media (max-width: 700px), (orientation: portrait) {
+  #log { flex:1; display:flex; flex-direction:column; gap:8px; overflow-y:auto; padding:16px; }
+  #log div { max-width:88%; align-self:flex-start; padding:8px 12px; border-radius:12px; background:var(--card);
+    font-size:14px; line-height:20px; overflow-wrap:anywhere; }
+  #log .me { align-self:flex-end; background:var(--raised); }
+  #log .sys { align-self:center; padding:0; background:none; color:var(--muted); font:400 12px/16px var(--mono); }
+  #chatform { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  #chatform input { height:40px; background:var(--card); }
+  #chatform .btn { height:40px; width:40px; }
+
+  @media (max-width:900px) {
+    header .lbl { display:none; }
+    header .btn:not(.icon) { width:36px; padding:0; }
+  }
+  @media (max-width:700px), (orientation:portrait) {
     main { flex-direction:column; }
     aside { width:auto; height:34%; border-left:0; border-top:1px solid var(--line); }
+    .sheet h2 { font-size:24px; line-height:28px; }
   }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-mix" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m10 11 5 3-5 3v-6Z"/></symbol>
+  <symbol id="i-slash" viewBox="0 0 24 24"><path d="M3 3l18 18"/></symbol>
+</svg>
+
 <div id="app">
   <header>
-    <h1>🍿 Кино вдвоём</h1>
-    <span id="status">Загрузка…</span>
-    <button id="inviteBtn" style="display:none">Скопировать приглашение</button>
-    <button id="changeBtn" style="display:none">Сменить видео</button>
-    <button id="camBtn">📹 Видеочат</button>
-    <button id="chatBtn">Чат</button>
-    <button id="fsBtn">На весь экран</button>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i class="dot"></i><i id="dot2" class="dot b"></i></span>
+      <b>Кино вдвоём</b>
+    </div>
+    <span id="status">Загрузка</span>
+    <button id="inviteBtn" class="btn primary" style="display:none" title="Скопировать ссылку-приглашение"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span id="inviteLbl" class="lbl">Пригласить</span></button>
+    <button id="changeBtn" class="btn" style="display:none" title="Сменить видео"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg><span class="lbl">Сменить видео</span></button>
+    <div class="tools">
+      <button id="camBtn" class="btn icon quiet" title="Видеочат" aria-label="Видеочат"><svg class="i" aria-hidden="true"><use href="#i-video"/></svg></button>
+      <button id="chatBtn" class="btn icon quiet" title="Чат" aria-label="Чат"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></button>
+      <button id="fsBtn" class="btn icon quiet" title="На весь экран" aria-label="На весь экран"><svg class="i" aria-hidden="true"><use href="#i-full"/></svg></button>
+    </div>
   </header>
   <main>
     <div id="stage">
       <video id="video" playsinline></video>
       <div id="embed"></div>
       <div id="toast"></div>
+      <button id="mixBtn" class="btn icon" title="Звук и размер камеры" aria-label="Звук и размер камеры"><svg class="i" aria-hidden="true"><use href="#i-mix"/></svg></button>
+      <div id="mixer">
+        <label><span>Звук фильма <b id="movieVal"></b></span><input id="movieVol" type="range" min="0" max="100" step="1"></label>
+        <div id="movieNote" class="note" style="display:none">Громкость фильма здесь меняется кнопками устройства. Баланс подстрой голосом</div>
+        <label><span>Голос собеседника <b id="voiceVal"></b></span><input id="voiceVol" type="range" min="0" max="100" step="1"></label>
+        <label><span>Размер камеры <b id="sizeVal"></b></span><input id="tileSize" type="range" min="8" max="60" step="1"></label>
+      </div>
       <div id="tiles">
         <video id="selfTile" playsinline autoplay muted></video>
         <div id="camCtl">
-          <button id="micBtn" title="Микрофон">🎤</button>
-          <button id="vidBtn" title="Камера">📷</button>
+          <button id="micBtn" class="btn sm" title="Микрофон" aria-label="Микрофон"><svg class="i" aria-hidden="true"><use href="#i-mic"/><use class="slash" href="#i-slash"/></svg></button>
+          <button id="vidBtn" class="btn sm" title="Камера" aria-label="Камера"><svg class="i" aria-hidden="true"><use href="#i-video"/><use class="slash" href="#i-slash"/></svg></button>
         </div>
       </div>
       <div id="overlay">
         <!-- хост -->
-        <div id="hostUI" style="display:none; flex-direction:column; align-items:center; gap:14px; width:100%">
-          <form id="urlForm" class="row">
-            <input id="urlInput" type="url" placeholder="Ссылка: YouTube, Twitch или прямое видео (mp4, m3u8)…" autocomplete="off">
-            <button class="primary">Смотреть</button>
-          </form>
-          <div class="sep">или</div>
-          <div class="row">
-            <button id="fileBtn">Файл с устройства</button>
-            <button id="shareBtn">Показать вкладку (любой сайт)</button>
+        <div id="hostUI" class="sheet" style="display:none">
+          <div class="head">
+            <h2>Что смотрим</h2>
+            <p id="hostHint">Каждый смотрит оригинал у себя, пауза и перемотка общие</p>
           </div>
-          <p id="hostHint">По ссылке и из файла каждый смотрит оригинал в полном качестве, пауза и перемотка общие. Для сайтов, где видео не вытащить, — «Показать вкладку».</p>
+          <div class="field">
+            <form id="urlForm" class="row">
+              <input id="urlInput" type="url" placeholder="Ссылка на видео" autocomplete="off" aria-label="Ссылка на видео">
+              <button class="btn primary">Смотреть</button>
+            </form>
+            <div class="note">YouTube, Twitch или прямая ссылка на mp4 и m3u8</div>
+          </div>
+          <div class="rule"></div>
+          <div class="opts">
+            <button id="fileBtn" class="opt"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span><b>Файл с устройства</b><small>Второму зрителю нужен такой же файл</small></span></button>
+            <button id="shareBtn" class="opt"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span><b>Показать вкладку</b><small>Для сайтов, где видео по ссылке не открывается</small></span></button>
+          </div>
         </div>
         <!-- зритель -->
-        <div id="viewerUI" style="display:none; flex-direction:column; align-items:center; gap:14px">
-          <button id="mainBtn" class="primary big">▶ Смотреть</button>
-          <p id="hint">Нажми, чтобы подключиться.</p>
+        <div id="viewerUI" class="sheet" style="display:none">
+          <div class="head">
+            <h2>Сеанс на двоих</h2>
+            <p id="hint">Тебя позвали смотреть вместе. Видео и пауза будут общими</p>
+          </div>
+          <div class="row"><button id="mainBtn" class="btn primary lg">Смотреть</button></div>
         </div>
       </div>
     </div>
     <aside id="chat">
       <div id="log"></div>
       <form id="chatform">
-        <input id="msg" type="text" placeholder="Сообщение…" autocomplete="off">
-        <button>→</button>
+        <input id="msg" type="text" placeholder="Сообщение" autocomplete="off" aria-label="Сообщение">
+        <button class="btn icon" aria-label="Отправить"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
       </form>
     </aside>
   </main>
@@ -136,6 +255,8 @@ let suppressUntil = 0;       // глушим свои события после 
 let synced = !isViewer;      // зритель шлёт свои события только после синхронизации
 let pendingState = null, hls = null, objectUrl = null;
 
+// подпись: вторая точка в логотипе горит, пока партнёр в комнате
+const presence = () => $('dot2').classList.toggle('on', [...conns].some(c => c.open));
 const broadcast = (d, except) => { for (const c of conns) if (c !== except && c.open) c.send(d); };
 
 /* ---------- чат ---------- */
@@ -165,6 +286,55 @@ $('fsBtn').onclick = () => {
   else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
   else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
 };
+
+/* ---------- микшер: громкость фильма, голоса и размер плитки ---------- */
+// На iPad/iPhone громкость <video> из кода не меняется — там голос ведём через WebAudio.
+const canSetVolume = (() => { const t = document.createElement('video'); try { t.volume = 0.5; } catch {} return t.volume === 0.5; })();
+const mix = Object.assign({ movie: 100, voice: 100, size: 24 }, JSON.parse(localStorage.getItem('kino-mix') || '{}'));
+let actx = null;
+const gains = new Map();           // peerId -> { src, gain }
+function ensureAudioCtx() {
+  if (canSetVolume) return;
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume().catch(() => {});
+}
+document.addEventListener('click', () => { if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); });
+function routeVoice(id, el, stream) {
+  if (!canSetVolume && stream.getAudioTracks().length) {
+    ensureAudioCtx();
+    el.muted = true;
+    const old = gains.get(id);
+    if (old) { old.src.disconnect(); old.gain.disconnect(); }
+    const src = actx.createMediaStreamSource(stream), gain = actx.createGain();
+    src.connect(gain); gain.connect(actx.destination);
+    gains.set(id, { src, gain });
+  }
+  applyMix();
+}
+function applyMix() {
+  if (canSetVolume) video.volume = mix.movie / 100;
+  if (adapter && adapter.ready && adapter.setVolume) adapter.setVolume(mix.movie);
+  for (const v of document.querySelectorAll('#tiles video.remote')) if (canSetVolume) v.volume = Math.min(1, mix.voice / 100);
+  for (const g of gains.values()) g.gain.gain.value = mix.voice / 100;
+  $('tiles').style.setProperty('--tile-w', mix.size + 'vw');
+  $('movieVal').textContent = mix.movie + '%';
+  $('voiceVal').textContent = mix.voice + '%';
+  $('sizeVal').textContent = mix.size + '%';
+  localStorage.setItem('kino-mix', JSON.stringify(mix));
+}
+(() => {
+  if (!canSetVolume) {             // голос можно усилить до 200%, фильм — только кнопками устройства
+    $('voiceVol').max = 200;
+    $('movieVol').disabled = true; $('movieNote').style.display = '';
+    mix.movie = 100;
+  } else mix.voice = Math.min(mix.voice, 100);
+  $('movieVol').value = mix.movie; $('voiceVol').value = mix.voice; $('tileSize').value = mix.size;
+  $('movieVol').oninput = e => { mix.movie = +e.target.value; applyMix(); };
+  $('voiceVol').oninput = e => { mix.voice = +e.target.value; applyMix(); };
+  $('tileSize').oninput = e => { mix.size = +e.target.value; applyMix(); };
+  $('mixBtn').onclick = () => { const m = $('mixer'); m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; };
+  applyMix();
+})();
 
 /* ---------- видеочат ---------- */
 let cam = null;                    // своя камера + микрофон
@@ -198,6 +368,8 @@ function camCall(id) {
 function removeTile(id) {
   const v = remoteTiles.get(id);
   if (v) { v.srcObject = null; v.remove(); remoteTiles.delete(id); }
+  const g = gains.get(id);
+  if (g) { g.src.disconnect(); g.gain.disconnect(); gains.delete(id); }
 }
 function onCamCall(call) {
   call.answer();
@@ -206,11 +378,11 @@ function onCamCall(call) {
     if (!v) {
       v = document.createElement('video');
       v.playsInline = true; v.autoplay = true; v.className = 'remote';
-      v.onclick = () => v.classList.toggle('big');
       tiles.prepend(v);
       remoteTiles.set(call.peer, v);
     }
     v.srcObject = s;
+    routeVoice(call.peer, v, s);
     v.play().catch(() => {
       toast('Тапни по экрану, чтобы включить звук видеочата');
       document.addEventListener('click', () => { v.play().catch(() => {}); toast(''); }, { once: true });
@@ -233,6 +405,7 @@ function stopCam() {
 async function startCam() {
   if (!peer) { toast('Сначала нажми «Смотреть»'); setTimeout(() => toast(''), 3000); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Браузер не даёт доступ к камере'); return; }
+  ensureAudioCtx();
   const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
     cam = await navigator.mediaDevices.getUserMedia({
@@ -264,14 +437,14 @@ function wireConn(c) {
     else if (d.t === 'src' && isViewer) loadSource(d);
     else if (d.t === 'fail' && !isViewer) {
       if (relayTo(c.peer)) toast('У зрителя напрямую не открылось — транслирую ему с твоего плеера. Управляешь ты.');
-      else toast('У зрителя это видео не открылось. Попробуй «Сменить видео» → «Показать вкладку».');
+      else toast('У зрителя это видео не открылось. Нажми «Сменить видео», затем «Показать вкладку»');
       setTimeout(() => toast(''), 8000);
     }
     else if (d.t === 'camoff') removeTile(c.peer);
     else if (d.t === 'stop' && isViewer) { clearSource(); waitScreen('Ждём, пока выберут видео…'); }
   });
-  c.on('open', () => camCall(c.peer));
-  c.on('close', () => { conns.delete(c); removeTile(c.peer); const k = camOut.get(c.peer); if (k) k.close(); camOut.delete(c.peer); });
+  c.on('open', () => { camCall(c.peer); presence(); });
+  c.on('close', () => { conns.delete(c); presence(); removeTile(c.peer); const k = camOut.get(c.peer); if (k) k.close(); camOut.delete(c.peer); });
 }
 
 /* ---------- источники ---------- */
@@ -354,7 +527,7 @@ function applyState(d) {
   if (d.playing) adapter.play(); else adapter.pause();
   if (isViewer) setTimeout(() => {
     if (!adapter) return;
-    if (d.playing && !adapter.playing()) { synced = false; toast('Нажми ▶ на плеере один раз — дальше всё синхронно'); }
+    if (d.playing && !adapter.playing()) { synced = false; toast('Нажми play на плеере один раз, дальше всё синхронно'); }
     else { synced = true; toast(''); }
   }, 1600);
 }
@@ -362,6 +535,7 @@ function applyState(d) {
 function onReady() {
   if (!adapter) return;
   adapter.ready = true;
+  applyMix();
   if (isViewer) broadcast({ t: 'need' });
   if (pendingState) { const s = pendingState; pendingState = null; applyState(s); }
 }
@@ -429,8 +603,8 @@ async function loadSource(d, file) {
   currentSrc = d;
   synced = !isViewer;
   showOverlay(false);
-  if (!isViewer) { $('changeBtn').style.display = ''; setStatus('Смотрим 🍿'); }
-  else setStatus('Смотрим 🍿');
+  if (!isViewer) { $('changeBtn').style.display = ''; setStatus('Смотрим'); }
+  else setStatus('Смотрим');
 
   if (d.kind === 'yt') {
     video.style.display = 'none';
@@ -453,6 +627,7 @@ async function loadSource(d, file) {
       play: () => p.playVideo(), pause: () => p.pauseVideo(),
       seek: t => p.seekTo(t, true), time: () => p.getCurrentTime() || 0,
       playing: () => { const s = p.getPlayerState(); return s === 1 || s === 3; },
+      setVolume: v => { p.unMute(); p.setVolume(v); },
       destroy: () => p.destroy(),
     });
   } else if (d.kind === 'tw') {
@@ -556,7 +731,7 @@ async function startShare() {
   const vt = stream.getVideoTracks()[0];
   if (vt) { vt.contentHint = 'motion'; vt.onended = () => { if (stream === s) { stopShare(); showOverlay(true); broadcast({ t: 'stop' }); } }; }
   toast(stream.getAudioTracks().length ? '' :
-    '⚠️ Звук не захвачен. Выбери «Вкладка Chrome» и включи «Поделиться аудио вкладки».');
+    'Звук не захвачен. Выбери «Вкладка Chrome» и включи «Поделиться аудио вкладки».');
   video.muted = true;
   video.srcObject = stream;
   video.play().catch(() => {});
@@ -613,9 +788,9 @@ function initHost() {
   $('changeBtn').onclick = () => showOverlay(overlay.style.display === 'none');
   $('inviteBtn').onclick = async () => {
     const link = inviteLink();
-    try { await navigator.clipboard.writeText(link); $('inviteBtn').textContent = 'Скопировано ✓'; }
+    try { await navigator.clipboard.writeText(link); $('inviteLbl').textContent = 'Скопировано'; }
     catch { prompt('Скопируй ссылку:', link); }
-    setTimeout(() => $('inviteBtn').textContent = 'Скопировать приглашение', 1500);
+    setTimeout(() => $('inviteLbl').textContent = 'Пригласить', 1500);
   };
 }
 
@@ -640,6 +815,7 @@ function connectToHost() {
   });
 }
 function startViewer() {
+  ensureAudioCtx();
   video.muted = false;
   video.play().catch(() => {});   // тап пользователя: разблокируем звук в Safari
   waitScreen('Подключаюсь…');
@@ -653,11 +829,11 @@ function startViewer() {
       video.srcObject = s;
       video.muted = false;
       showOverlay(false);
-      setStatus('Смотрим 🍿');
+      setStatus('Смотрим');
       video.play().catch(() => {
         showOverlay(true);
         mainBtn.style.display = '';
-        mainBtn.textContent = '▶ Включить';
+        mainBtn.textContent = 'Включить звук';
         hint.textContent = '';
         mainBtn.onclick = () => { video.play(); showOverlay(false); };
       });
