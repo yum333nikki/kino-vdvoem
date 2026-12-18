@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Кино вдвоём — ловец видео",
+  "version": "1.0",
+  "description": "Находит видеопоток на любой странице и открывает его в «Кино вдвоём».",
+  "permissions": ["webRequest", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "bg.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Кино вдвоём" }
+}
