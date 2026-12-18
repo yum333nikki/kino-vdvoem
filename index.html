@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Кино вдвоём</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d0d10; --panel:#17171c; --line:#2a2a33; --text:#ececf1; --mute:#8b8b99; --accent:#ff5a5f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  #app { display:flex; flex-direction:column; height:100dvh; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  #status { color:var(--mute); font-size:14px; flex:1; min-width:120px; }
+  button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
+    border-radius:10px; padding:9px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  main { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; position:relative; background:#000; display:flex; align-items:center; justify-content:center; min-width:0; }
+  video { width:100%; height:100%; object-fit:contain; background:#000; }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:16px; text-align:center; padding:24px; background:rgba(13,13,16,.92); }
+  #overlay p { margin:0; color:var(--mute); max-width:520px; }
+  #overlay .big { font-size:20px; padding:16px 28px; border-radius:14px; }
+  #linkbox { display:none; gap:8px; width:100%; max-width:560px; }
+  #linkbox input { flex:1; min-width:0; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
+    border-radius:10px; padding:9px 12px; }
+  #warn { color:#ffb454; font-size:14px; display:none; }
+  aside { width:280px; border-left:1px solid var(--line); display:flex; flex-direction:column; background:var(--panel); }
+  aside.hidden { display:none; }
+  #log { flex:1; overflow-y:auto; padding:10px 12px; font-size:15px; }
+  #log div { margin-bottom:6px; word-wrap:break-word; }
+  #log .me { color:#9ecbff; }
+  #log .sys { color:var(--mute); font-size:13px; }
+  #chatform { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
+  #chatform input { flex:1; min-width:0; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line);
+    border-radius:10px; padding:8px 10px; }
+  @media (max-width: 700px), (orientation: portrait) {
+    main { flex-direction:column; }
+    aside { width:auto; height:34%; border-left:0; border-top:1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🍿 Кино вдвоём</h1>
+    <span id="status">Загрузка…</span>
+    <button id="chatBtn">Чат</button>
+    <button id="fsBtn">На весь экран</button>
+    <button id="stopBtn" style="display:none">Стоп</button>
+  </header>
+  <main>
+    <div id="stage">
+      <video id="video" playsinline autoplay></video>
+      <div id="overlay">
+        <button id="mainBtn" class="primary big" disabled>…</button>
+        <p id="hint"></p>
+        <div id="linkbox">
+          <input id="link" readonly>
+          <button id="copyBtn">Копировать</button>
+        </div>
+        <div id="warn"></div>
+      </div>
+    </div>
+    <aside id="chat">
+      <div id="log"></div>
+      <form id="chatform">
+        <input id="msg" placeholder="Сообщение…" autocomplete="off">
+        <button>→</button>
+      </form>
+    </aside>
+  </main>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), mainBtn = $('mainBtn'), hint = $('hint'),
+      statusEl = $('status'), warn = $('warn'), linkbox = $('linkbox'), linkEl = $('link');
+
+const room = location.hash.slice(1);
+const isViewer = !!room;
+const setStatus = t => statusEl.textContent = t;
+
+let peer, stream;
+const conns = new Set();   // data-каналы (чат)
+const calls = new Map();   // peerId -> media call (у хоста)
+
+/* ---------- чат ---------- */
+function addLine(text, cls) {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = 1e9;
+}
+function wireConn(c) {
+  conns.add(c);
+  c.on('data', d => {
+    if (!d || d.t !== 'chat') return;
+    addLine(d.text);
+    if (!isViewer) for (const o of conns) if (o !== c && o.open) o.send(d); // хост пересылает остальным
+  });
+  c.on('close', () => { conns.delete(c); });
+}
+$('chatform').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('msg').value.trim();
+  if (!text) return;
+  $('msg').value = '';
+  addLine(text, 'me');
+  for (const c of conns) if (c.open) c.send({ t: 'chat', text });
+});
+$('chatBtn').onclick = () => $('chat').classList.toggle('hidden');
+
+/* ---------- fullscreen ---------- */
+$('fsBtn').onclick = () => {
+  const stage = $('stage');
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else if (stage.requestFullscreen) stage.requestFullscreen();
+  else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iPhone
+};
+
+/* ---------- общее ---------- */
+function newPeer(id) {
+  const p = id ? new Peer(id) : new Peer();
+  p.on('disconnected', () => { setStatus('Связь с сервером потеряна, переподключаюсь…'); p.reconnect(); });
+  return p;
+}
+
+/* ---------- ХОСТ ---------- */
+function boostQuality(call) {
+  const pc = call.peerConnection;
+  if (!pc) return;
+  const apply = () => {
+    for (const s of pc.getSenders()) {
+      if (!s.track || s.track.kind !== 'video') continue;
+      const p = s.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = 8000000;
+      p.encodings[0].maxFramerate = 30;
+      s.setParameters(p).catch(() => {});
+    }
+  };
+  pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') apply(); });
+  apply();
+}
+function callViewer(id) {
+  if (!stream || calls.has(id)) return;
+  const call = peer.call(id, stream);
+  calls.set(id, call);
+  boostQuality(call);
+  call.on('close', () => calls.delete(id));
+  call.on('error', () => calls.delete(id));
+}
+function updateCount() {
+  setStatus(`Показ идёт · зрителей: ${[...conns].filter(c => c.open).length}`);
+}
+async function startHost() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    hint.textContent = 'Этот браузер не умеет шарить экран. Открой в Chrome на компьютере.';
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      // Chrome: оставить звук играть и локально тоже
+      suppressLocalAudioPlayback: false,
+    });
+  } catch (e) { return; } // отменил выбор
+  const vt = stream.getVideoTracks()[0];
+  if (vt) { vt.contentHint = 'motion'; vt.onended = stopHost; }
+  if (!stream.getAudioTracks().length) {
+    warn.style.display = 'block';
+    warn.textContent = '⚠️ Звук не захвачен. Нажми «Стоп», начни заново, выбери «Вкладка Chrome» и включи «Поделиться аудио вкладки».';
+  } else warn.style.display = 'none';
+
+  video.muted = true;         // себе не дублируем звук
+  video.srcObject = stream;
+  $('stopBtn').style.display = '';
+  mainBtn.style.display = 'none';
+
+  if (!peer) {
+    const id = 'kino-' + Math.random().toString(36).slice(2, 8);
+    setStatus('Создаю комнату…');
+    peer = newPeer(id);
+    peer.on('open', () => {
+      linkEl.value = location.href.split('#')[0] + '#' + id;
+      linkbox.style.display = 'flex';
+      hint.textContent = 'Скинь эту ссылку. Как только её откроют — показ пойдёт. Это окно можно свернуть, вкладку с видео держи открытой.';
+      updateCount();
+    });
+    peer.on('connection', c => {
+      wireConn(c);
+      c.on('open', () => { addLine('Зритель подключился', 'sys'); updateCount(); callViewer(c.peer); overlay.style.display = 'none'; });
+      c.on('close', () => { addLine('Зритель отключился', 'sys'); const k = calls.get(c.peer); if (k) k.close(); calls.delete(c.peer); updateCount(); });
+    });
+    peer.on('error', e => setStatus('Ошибка: ' + e.type));
+  } else {
+    // перезапуск показа в той же комнате
+    for (const c of conns) if (c.open) callViewer(c.peer);
+    overlay.style.display = conns.size ? 'none' : 'flex';
+    updateCount();
+  }
+}
+function stopHost() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  for (const c of calls.values()) c.close();
+  calls.clear();
+  video.srcObject = null;
+  $('stopBtn').style.display = 'none';
+  overlay.style.display = 'flex';
+  mainBtn.style.display = '';
+  mainBtn.textContent = 'Показать другую вкладку';
+  setStatus('Показ остановлен');
+}
+$('stopBtn').onclick = stopHost;
+$('copyBtn').onclick = async () => {
+  linkEl.select();
+  try { await navigator.clipboard.writeText(linkEl.value); } catch { document.execCommand('copy'); }
+  $('copyBtn').textContent = 'Скопировано ✓';
+  setTimeout(() => $('copyBtn').textContent = 'Копировать', 1500);
+};
+
+/* ---------- ЗРИТЕЛЬ ---------- */
+let retryTimer;
+function connectToHost() {
+  clearTimeout(retryTimer);
+  setStatus('Подключаюсь…');
+  const c = peer.connect(room, { reliable: true });
+  wireConn(c);
+  c.on('open', () => { setStatus('Подключено, жду видео…'); hint.textContent = 'Ждём, пока включат показ…'; });
+  c.on('close', () => {
+    video.srcObject = null;
+    overlay.style.display = 'flex';
+    hint.textContent = 'Показ прервался. Пробую подключиться снова…';
+    setStatus('Отключено');
+    retryTimer = setTimeout(connectToHost, 3000);
+  });
+}
+function startViewer() {
+  // тап пользователя: разблокируем звук для Safari
+  video.muted = false;
+  video.play().catch(() => {});
+  mainBtn.style.display = 'none';
+  hint.textContent = 'Подключаюсь…';
+  peer = newPeer();
+  peer.on('open', connectToHost);
+  peer.on('call', call => {
+    call.answer();
+    call.on('stream', s => {
+      video.srcObject = s;
+      video.muted = false;
+      video.play().catch(() => {
+        // если Safari всё же заблокировал звук — просим тапнуть ещё раз
+        overlay.style.display = 'flex';
+        mainBtn.style.display = '';
+        mainBtn.textContent = '▶ Включить';
+        mainBtn.onclick = () => { video.play(); overlay.style.display = 'none'; };
+      });
+      overlay.style.display = 'none';
+      setStatus('Смотрим 🍿');
+    });
+    call.on('close', () => {
+      video.srcObject = null;
+      overlay.style.display = 'flex';
+      hint.textContent = 'Показ на паузе. Ждём…';
+      setStatus('Подключено, жду видео…');
+    });
+  });
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') {
+      hint.textContent = 'Комната пока не открыта. Пробую снова…';
+      setStatus('Жду комнату…');
+      retryTimer = setTimeout(connectToHost, 3000);
+    } else setStatus('Ошибка: ' + e.type);
+  });
+}
+
+/* ---------- старт ---------- */
+if (typeof Peer === 'undefined') {
+  setStatus('Не загрузилась библиотека связи. Проверь интернет и обнови страницу.');
+} else if (isViewer) {
+  setStatus('Готово');
+  mainBtn.textContent = '▶ Смотреть';
+  hint.textContent = 'Нажми, чтобы подключиться к показу.';
+  mainBtn.disabled = false;
+  mainBtn.onclick = startViewer;
+} else {
+  setStatus('Готово');
+  mainBtn.textContent = 'Начать показ';
+  hint.textContent = 'Открой фильм / YouTube / Twitch в соседней вкладке Chrome. Жми кнопку → «Вкладка Chrome» → выбери её → включи «Поделиться аудио вкладки».';
+  mainBtn.disabled = false;
+  mainBtn.onclick = startHost;
+}
+</script>
+</body>
+</html>
